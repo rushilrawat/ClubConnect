@@ -30,7 +30,20 @@ def _refresh_open_windows():
     _live_refreshers[:] = alive
 
 
+def _panel_required_height(panel):
+    height = 0
+    for child in panel.winfo_children():
+        raw_pady = child.pack_info().get("pady", 0)
+        padding = (raw_pady,) if isinstance(raw_pady, int) else panel.tk.splitlist(raw_pady)
+        pad_y = sum(int(value) for value in padding)
+        if len(padding) == 1:
+            pad_y *= 2
+        height += child.winfo_reqheight() + pad_y
+    return height + 8  # Leave room for the panel border and a small layout margin.
+
+
 def open_member_window():
+    window_mode = tm.theme_mode
     theme = tm.get_theme()
     window = tk.Toplevel()
     window.title("Manage Members 👥 - ClubConnect")
@@ -49,13 +62,13 @@ def open_member_window():
     window.grid_columnconfigure(2, weight=0, minsize=sidebar_width)
 
     def switch_theme():
-        tm.toggle_theme()
+        tm.theme_mode = "dark" if window_mode == "light" else "light"
         window.destroy()
         open_member_window()
 
     # Scoped Treeview styling per theme mode so other pages and sibling windows are unaffected
     style = ttk.Style(window)
-    style_prefix = f"ClubConnect.{tm.theme_mode}.Treeview"
+    style_prefix = f"ClubConnect.{window_mode}.Treeview"
     heading_style = f"{style_prefix}.Heading"
     row_font = tkfont.Font(root=window, family="Helvetica", size=10)
     heading_font = tkfont.Font(root=window, family="Helvetica", size=10, weight="bold")
@@ -84,6 +97,10 @@ def open_member_window():
             foreground="#1a1a1a",
             font=("Helvetica", 10, "bold"),
             padding=(6, 6),
+        )
+        style.map(
+            heading_style,
+            foreground=[("active", "#1a1a1a")],
         )
     else:
         style.configure(
@@ -118,6 +135,7 @@ def open_member_window():
         width=None,
         padx=14,
         pady=6,
+        theme=theme,
     )
     theme_btn.pack()
 
@@ -150,7 +168,7 @@ def open_member_window():
         bg=theme["panel_left"],
         fg=theme["fg"],
     ).pack(fill="x", padx=16, pady=(8, 4))
-    search_entry = create_entry(left_panel, width=18, font_size=11)
+    search_entry = create_entry(left_panel, width=18, font_size=11, theme=theme)
     search_entry.pack(fill="x", padx=16, pady=(0, 6))
 
     tk.Label(
@@ -190,19 +208,22 @@ def open_member_window():
     section_dropdown.pack(fill="x", padx=16, pady=(0, 8))
 
     search_btn = create_button(
-        left_panel, "Search 🔎", lambda: search_members(), font_size=11, width=None, padx=12, pady=8
+        left_panel, "Search 🔎", lambda: search_members(), font_size=11, width=None, padx=12, pady=8,
+        theme=theme,
     )
     search_btn.pack(fill="x", padx=16, pady=(12, 6))
 
     reset_btn = create_button(
-        left_panel, "Reset Fields 🔄", lambda: reset_fields(), font_size=11, width=None, padx=12, pady=8
+        left_panel, "Reset Fields 🔄", lambda: reset_fields(), font_size=11, width=None, padx=12, pady=8,
+        theme=theme,
     )
     reset_btn.pack(fill="x", padx=16, pady=6)
 
     tk.Frame(left_panel, bg=theme["card_shadow"], height=1).pack(fill="x", padx=16, pady=16)
 
     export_btn = create_button(
-        left_panel, "Export Members 📄", lambda: export_members(), font_size=11, width=None, padx=12, pady=8
+        left_panel, "Export Members 📄", lambda: export_members(), font_size=11, width=None, padx=12, pady=8,
+        theme=theme,
     )
     export_btn.pack(fill="x", padx=16, pady=6)
 
@@ -299,24 +320,28 @@ def open_member_window():
     ).pack(fill="x", padx=16, pady=(16, 10))
 
     add_btn = create_button(
-        right_panel, "Add Member ➕", lambda: add_member(), font_size=11, width=None, padx=12, pady=8
+        right_panel, "Add Member ➕", lambda: add_member(), font_size=11, width=None, padx=12, pady=8,
+        theme=theme,
     )
     add_btn.pack(fill="x", padx=16, pady=6)
 
     tk.Frame(right_panel, bg=theme["card_shadow"], height=1).pack(fill="x", padx=16, pady=12)
 
     delete_btn = create_button(
-        right_panel, "Delete Member 🗑️", lambda: delete_member(), font_size=11, width=None, padx=12, pady=8
+        right_panel, "Delete Member 🗑️", lambda: delete_member(), font_size=11, width=None, padx=12, pady=8,
+        theme=theme,
     )
     delete_btn.pack(fill="x", padx=16, pady=6)
 
     delete_all_btn = create_button(
-        right_panel, "Delete All Members 🗑️", lambda: delete_all_members(), font_size=11, width=None, padx=12, pady=8
+        right_panel, "Delete All Members 🗑️", lambda: delete_all_members(), font_size=11, width=None, padx=12, pady=8,
+        theme=theme,
     )
     delete_all_btn.pack(fill="x", padx=16, pady=6)
 
     back_btn = create_button(
-        right_panel, "⬅️ Back to Dashboard", lambda: window.destroy(), font_size=11, width=None, padx=12, pady=8
+        right_panel, "⬅️ Back to Dashboard", lambda: window.destroy(), font_size=11, width=None, padx=12, pady=8,
+        theme=theme,
     )
     back_btn.pack(side="bottom", fill="x", padx=16, pady=(8, 16))
     tk.Frame(right_panel, bg=theme["card_shadow"], height=1).pack(side="bottom", fill="x", padx=16, pady=(0, 8))
@@ -332,8 +357,11 @@ def open_member_window():
     window.grid_columnconfigure(2, minsize=sidebar_width)
 
     header_req_h = max((w.winfo_reqheight() for w in header.winfo_children()), default=0)
-    header.configure(height=max(56, header_req_h + 12))
-    window.minsize(max(1040, sidebar_width * 2 + 380), 620)
+    header_height = max(56, header_req_h + 12)
+    header.configure(height=header_height)
+    sidebar_req_h = max(_panel_required_height(left_panel), _panel_required_height(right_panel))
+    min_height = max(620, header_height + sidebar_req_h + 28)  # 14 px of grid padding on each edge.
+    window.minsize(max(1040, sidebar_width * 2 + 380), min_height)
 
     # ====== Functions ======
     def search_members():
@@ -399,7 +427,7 @@ def open_member_window():
                 bg=theme["bg"],
                 fg=theme["fg"],
             ).grid(row=row, column=col, columnspan=colspan, sticky="w", padx=pad, pady=(8, 3))
-            entries[field] = create_entry(fields_frame, width=18, font_size=11)
+            entries[field] = create_entry(fields_frame, width=18, font_size=11, theme=theme)
             entries[field].grid(row=row + 1, column=col, columnspan=colspan, sticky="ew", padx=pad, pady=(0, 4))
 
         def save_member():
@@ -413,7 +441,7 @@ def open_member_window():
                 messagebox.showinfo("🎉 Success", "Member added!")
 
         save_btn = create_button(
-            button_frame, "Save Member", save_member, font_size=11, width=None, padx=18, pady=9
+            button_frame, "Save Member", save_member, font_size=11, width=None, padx=18, pady=9, theme=theme
         )
         save_btn.pack(fill="x")
 
