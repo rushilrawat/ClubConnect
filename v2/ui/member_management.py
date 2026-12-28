@@ -1,101 +1,268 @@
 # ui/member_management.py
 
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, font as tkfont
 from database import db_helper as db
 from utils import theme_manager as tm
 from utils.ui_helpers import create_entry, create_button
 import pandas as pd
 
+_live_refreshers = []
+
+
+def _is_window_alive(win):
+    try:
+        return bool(win.winfo_exists())
+    except tk.TclError:
+        return False
+
+
+def _refresh_open_windows():
+    alive = []
+    for win, refresher in list(_live_refreshers):
+        if not _is_window_alive(win):
+            continue
+        try:
+            refresher()
+            alive.append((win, refresher))
+        except tk.TclError:
+            continue
+    _live_refreshers[:] = alive
+
+
 def open_member_window():
+    theme = tm.get_theme()
     window = tk.Toplevel()
     window.title("Manage Members 👥 - ClubConnect")
     window.geometry("1400x850")
-    window.config(bg=tm.get_theme()["bg"])
+    window.minsize(1040, 620)
+    window.config(bg=theme["bg"])
     window.resizable(True, True)
 
-    # Grid setup
-    window.grid_rowconfigure(0, weight=1)
+    sidebar_width = 250
+
+    # Grid setup: fixed compact header row, flexible content row, symmetric sidebars
+    window.grid_rowconfigure(0, weight=0)
+    window.grid_rowconfigure(1, weight=1)
+    window.grid_columnconfigure(0, weight=0, minsize=sidebar_width)
     window.grid_columnconfigure(1, weight=1)
+    window.grid_columnconfigure(2, weight=0, minsize=sidebar_width)
 
     def switch_theme():
         tm.toggle_theme()
         window.destroy()
         open_member_window()
 
+    # Scoped Treeview styling per theme mode so other pages and sibling windows are unaffected
+    style = ttk.Style(window)
+    style_prefix = f"ClubConnect.{tm.theme_mode}.Treeview"
+    heading_style = f"{style_prefix}.Heading"
+    row_font = tkfont.Font(root=window, family="Helvetica", size=10)
+    heading_font = tkfont.Font(root=window, family="Helvetica", size=10, weight="bold")
+    row_height = max(28, row_font.metrics("linespace") + 8)
+
+    style.configure(
+        style_prefix,
+        background=theme["card_bg"],
+        fieldbackground=theme["card_bg"],
+        foreground=theme["fg"],
+        rowheight=row_height,
+        font=("Helvetica", 10),
+        borderwidth=0,
+        relief="flat",
+    )
+    style.map(
+        style_prefix,
+        background=[("selected", theme["button_bg"])],
+        foreground=[("selected", theme["button_fg"])],
+    )
+
+    native_heading_themes = {"vista", "xpnative", "winnative", "aqua"}
+    if style.theme_use() in native_heading_themes:
+        style.configure(
+            heading_style,
+            foreground="#1a1a1a",
+            font=("Helvetica", 10, "bold"),
+            padding=(6, 6),
+        )
+    else:
+        style.configure(
+            heading_style,
+            background=theme["header_bg"],
+            foreground=theme["header_fg"],
+            font=("Helvetica", 10, "bold"),
+            padding=(6, 6),
+        )
+        style.map(
+            heading_style,
+            background=[("active", theme["header_bg"])],
+            foreground=[("active", theme["header_fg"])],
+        )
+
     # ====== Header ======
-    header = tk.Frame(window, bg=tm.get_theme()["header_bg"], height=60)
-    header.grid(row=0, column=0, columnspan=3, sticky="nsew")
+    header = tk.Frame(window, bg=theme["header_bg"], height=56)
+    header.grid(row=0, column=0, columnspan=3, sticky="ew")
+    header.pack_propagate(False)
 
-    title = tk.Label(header, text="Manage Members 👥", font=("Helvetica", 22, "bold"),
-                     bg=tm.get_theme()["header_bg"], fg=tm.get_theme()["header_fg"])
-    title.pack(side="left", padx=20)
+    title = tk.Label(header, text="Manage Members 👥", font=("Helvetica", 18, "bold"),
+                     bg=theme["header_bg"], fg=theme["header_fg"])
+    title.pack(side="left", padx=16)
 
-    theme_btn = create_button(header, "Toggle Dark/Light Mode 🌗", switch_theme, font_size=10, width=20)
-    theme_btn.pack(side="right", padx=20)
+    theme_btn_frame = tk.Frame(header, bg=theme["header_fg"], padx=1, pady=1)
+    theme_btn_frame.pack(side="right", padx=16)
+    theme_btn = create_button(
+        theme_btn_frame,
+        "Toggle Dark/Light Mode 🌗",
+        switch_theme,
+        font_size=10,
+        width=None,
+        padx=14,
+        pady=6,
+    )
+    theme_btn.pack()
 
     # ====== Left Panel (Search Area) ======
-    left_panel = tk.Frame(window, bg=tm.get_theme()["panel_left"], width=300)
-    left_panel.grid(row=1, column=0, sticky="nsew", padx=10, pady=10)
+    left_panel = tk.Frame(
+        window,
+        bg=theme["panel_left"],
+        width=sidebar_width,
+        bd=0,
+        highlightbackground=theme["card_shadow"],
+        highlightthickness=1,
+    )
+    left_panel.grid(row=1, column=0, sticky="nsew", padx=(16, 8), pady=14)
+    left_panel.pack_propagate(False)
 
-    tk.Label(left_panel, text="🔎 Search Name:", font=("Helvetica", 14),
-             bg=tm.get_theme()["panel_left"], fg=tm.get_theme()["fg"]).pack(pady=(20, 5))
-    search_entry = create_entry(left_panel, width=25)
-    search_entry.pack(pady=5)
+    tk.Label(
+        left_panel,
+        text="Filters & Export",
+        font=("Helvetica", 11, "bold"),
+        anchor="w",
+        bg=theme["panel_left"],
+        fg=theme["fg"],
+    ).pack(fill="x", padx=16, pady=(16, 6))
 
-    tk.Label(left_panel, text="🏫 Class:", font=("Helvetica", 14),
-             bg=tm.get_theme()["panel_left"], fg=tm.get_theme()["fg"]).pack(pady=(20, 5))
+    tk.Label(
+        left_panel,
+        text="🔎 Search Name:",
+        font=("Helvetica", 11),
+        anchor="w",
+        bg=theme["panel_left"],
+        fg=theme["fg"],
+    ).pack(fill="x", padx=16, pady=(8, 4))
+    search_entry = create_entry(left_panel, width=18, font_size=11)
+    search_entry.pack(fill="x", padx=16, pady=(0, 6))
+
+    tk.Label(
+        left_panel,
+        text="🏫 Class:",
+        font=("Helvetica", 11),
+        anchor="w",
+        bg=theme["panel_left"],
+        fg=theme["fg"],
+    ).pack(fill="x", padx=16, pady=(8, 4))
     class_var = tk.StringVar()
-    class_dropdown = ttk.Combobox(left_panel, textvariable=class_var,
-                                  values=["", "IX", "X", "XI", "XII"], font=("Helvetica", 12), width=22)
-    class_dropdown.pack(pady=5)
+    class_dropdown = ttk.Combobox(
+        left_panel,
+        textvariable=class_var,
+        values=["", "IX", "X", "XI", "XII"],
+        font=("Helvetica", 11),
+        width=16,
+    )
+    class_dropdown.pack(fill="x", padx=16, pady=(0, 6))
 
-    tk.Label(left_panel, text="🏢 Section:", font=("Helvetica", 14),
-             bg=tm.get_theme()["panel_left"], fg=tm.get_theme()["fg"]).pack(pady=(20, 5))
+    tk.Label(
+        left_panel,
+        text="🏢 Section:",
+        font=("Helvetica", 11),
+        anchor="w",
+        bg=theme["panel_left"],
+        fg=theme["fg"],
+    ).pack(fill="x", padx=16, pady=(8, 4))
     section_var = tk.StringVar()
-    section_dropdown = ttk.Combobox(left_panel, textvariable=section_var,
-                                    values=["", "A", "B", "C", "D", "E"], font=("Helvetica", 12), width=22)
-    section_dropdown.pack(pady=5)
+    section_dropdown = ttk.Combobox(
+        left_panel,
+        textvariable=section_var,
+        values=["", "A", "B", "C", "D", "E"],
+        font=("Helvetica", 11),
+        width=16,
+    )
+    section_dropdown.pack(fill="x", padx=16, pady=(0, 8))
 
-    search_btn = create_button(left_panel, "Search 🔎", lambda: search_members(), font_size=12, width=24)
-    search_btn.pack(pady=(30, 10))
+    search_btn = create_button(
+        left_panel, "Search 🔎", lambda: search_members(), font_size=11, width=None, padx=12, pady=8
+    )
+    search_btn.pack(fill="x", padx=16, pady=(12, 6))
 
-    reset_btn = create_button(left_panel, "Reset Fields 🔄", lambda: reset_fields(), font_size=12, width=24)
-    reset_btn.pack(pady=10)
+    reset_btn = create_button(
+        left_panel, "Reset Fields 🔄", lambda: reset_fields(), font_size=11, width=None, padx=12, pady=8
+    )
+    reset_btn.pack(fill="x", padx=16, pady=6)
 
-    export_btn = create_button(left_panel, "Export Members 📄", lambda: export_members(), font_size=12, width=24)
-    export_btn.pack(pady=(30, 10))
+    tk.Frame(left_panel, bg=theme["card_shadow"], height=1).pack(fill="x", padx=16, pady=16)
+
+    export_btn = create_button(
+        left_panel, "Export Members 📄", lambda: export_members(), font_size=11, width=None, padx=12, pady=8
+    )
+    export_btn.pack(fill="x", padx=16, pady=6)
 
     # ====== Center Panel (Table with Scrollbars inside Card) ======
-    center_panel = tk.Frame(window, bg=tm.get_theme()["bg"])
-    center_panel.grid(row=1, column=1, sticky="nsew", padx=10, pady=10)
+    center_panel = tk.Frame(window, bg=theme["bg"])
+    center_panel.grid(row=1, column=1, sticky="nsew", padx=8, pady=14)
 
     center_panel.grid_rowconfigure(0, weight=1)
     center_panel.grid_columnconfigure(0, weight=1)
 
-    table_card = tk.Frame(center_panel, bg="#f9f9f9", bd=2, relief="ridge")
+    table_card = tk.Frame(
+        center_panel,
+        bg=theme["card_bg"],
+        bd=0,
+        highlightbackground=theme["card_shadow"],
+        highlightthickness=1,
+    )
     table_card.grid(row=0, column=0, sticky="nsew")
+    table_card.grid_rowconfigure(0, weight=1)
+    table_card.grid_columnconfigure(0, weight=1)
 
     columns = ("ID", "Name", "Email", "Phone", "Gender", "Admission No", "Class", "Section", "Club")
+    column_specs = {
+        "ID": (48, 42),
+        "Name": (125, 100),
+        "Email": (155, 115),
+        "Phone": (100, 85),
+        "Gender": (66, 55),
+        "Admission No": (92, 80),
+        "Class": (56, 48),
+        "Section": (58, 48),
+        "Club": (100, 80),
+    }
 
     tree_scroll_y = ttk.Scrollbar(table_card, orient="vertical")
-    tree_scroll_y.pack(side="right", fill="y")
-
     tree_scroll_x = ttk.Scrollbar(table_card, orient="horizontal")
-    tree_scroll_x.pack(side="bottom", fill="x")
 
-    tree = ttk.Treeview(table_card, columns=columns, show="headings",
-                        yscrollcommand=tree_scroll_y.set, xscrollcommand=tree_scroll_x.set)
+    tree = ttk.Treeview(
+        table_card,
+        columns=columns,
+        show="headings",
+        style=style_prefix,
+        yscrollcommand=tree_scroll_y.set,
+        xscrollcommand=tree_scroll_x.set,
+    )
 
     tree_scroll_y.config(command=tree.yview)
     tree_scroll_x.config(command=tree.xview)
 
-    tree.pack(fill="both", expand=True)
+    tree.grid(row=0, column=0, sticky="nsew", padx=(8, 0), pady=(8, 0))
+    tree_scroll_y.grid(row=0, column=1, sticky="ns", padx=(0, 6), pady=(8, 0))
+    tree_scroll_x.grid(row=1, column=0, sticky="ew", padx=(8, 0), pady=(0, 6))
 
     for col in columns:
-        width = 200 if col in ("Name", "Email") else 150
+        base_width, base_minwidth = column_specs[col]
+        heading_min_width = heading_font.measure(col) + 24
+        col_minwidth = max(base_minwidth, heading_min_width)
+        col_width = max(base_width, col_minwidth)
         tree.heading(col, text=col)
-        tree.column(col, width=width, anchor="center")
+        tree.column(col, width=col_width, minwidth=col_minwidth, anchor="center", stretch=True)
 
     def refresh_table(data=None):
         for row in tree.get_children():
@@ -105,23 +272,68 @@ def open_member_window():
         for member in data:
             tree.insert("", "end", values=member)
 
+    _live_refreshers[:] = [(w, r) for w, r in _live_refreshers if _is_window_alive(w)]
+    _live_refreshers.append((window, refresh_table))
+
     refresh_table()
 
     # ====== Right Panel (Action Buttons) ======
-    right_panel = tk.Frame(window, bg=tm.get_theme()["panel_right"], width=300)
-    right_panel.grid(row=1, column=2, sticky="nsew", padx=10, pady=10)
+    right_panel = tk.Frame(
+        window,
+        bg=theme["panel_right"],
+        width=sidebar_width,
+        bd=0,
+        highlightbackground=theme["card_shadow"],
+        highlightthickness=1,
+    )
+    right_panel.grid(row=1, column=2, sticky="nsew", padx=(8, 16), pady=14)
+    right_panel.pack_propagate(False)
 
-    add_btn = create_button(right_panel, "Add Member ➕", lambda: add_member(), font_size=12, width=24)
-    add_btn.pack(pady=(50, 20))
+    tk.Label(
+        right_panel,
+        text="Actions",
+        font=("Helvetica", 11, "bold"),
+        anchor="w",
+        bg=theme["panel_right"],
+        fg=theme["fg"],
+    ).pack(fill="x", padx=16, pady=(16, 10))
 
-    delete_btn = create_button(right_panel, "Delete Member 🗑️", lambda: delete_member(), font_size=12, width=24)
-    delete_btn.pack(pady=10)
+    add_btn = create_button(
+        right_panel, "Add Member ➕", lambda: add_member(), font_size=11, width=None, padx=12, pady=8
+    )
+    add_btn.pack(fill="x", padx=16, pady=6)
 
-    delete_all_btn = create_button(right_panel, "Delete All Members 🗑️", lambda: delete_all_members(), font_size=12, width=24)
-    delete_all_btn.pack(pady=10)
+    tk.Frame(right_panel, bg=theme["card_shadow"], height=1).pack(fill="x", padx=16, pady=12)
 
-    back_btn = create_button(right_panel, "⬅️ Back to Dashboard", lambda: window.destroy(), font_size=12, width=24)
-    back_btn.pack(pady=40)
+    delete_btn = create_button(
+        right_panel, "Delete Member 🗑️", lambda: delete_member(), font_size=11, width=None, padx=12, pady=8
+    )
+    delete_btn.pack(fill="x", padx=16, pady=6)
+
+    delete_all_btn = create_button(
+        right_panel, "Delete All Members 🗑️", lambda: delete_all_members(), font_size=11, width=None, padx=12, pady=8
+    )
+    delete_all_btn.pack(fill="x", padx=16, pady=6)
+
+    back_btn = create_button(
+        right_panel, "⬅️ Back to Dashboard", lambda: window.destroy(), font_size=11, width=None, padx=12, pady=8
+    )
+    back_btn.pack(side="bottom", fill="x", padx=16, pady=(8, 16))
+    tk.Frame(right_panel, bg=theme["card_shadow"], height=1).pack(side="bottom", fill="x", padx=16, pady=(0, 8))
+
+    # Measure sidebar widgets after creation so high-DPI scaling keeps sidebars symmetric without clipping
+    window.update_idletasks()
+    sidebar_widgets = (*left_panel.winfo_children(), *right_panel.winfo_children())
+    max_req_w = max((w.winfo_reqwidth() for w in sidebar_widgets), default=0)
+    sidebar_width = max(250, max_req_w + 40)
+    left_panel.configure(width=sidebar_width)
+    right_panel.configure(width=sidebar_width)
+    window.grid_columnconfigure(0, minsize=sidebar_width)
+    window.grid_columnconfigure(2, minsize=sidebar_width)
+
+    header_req_h = max((w.winfo_reqheight() for w in header.winfo_children()), default=0)
+    header.configure(height=max(56, header_req_h + 12))
+    window.minsize(max(1040, sidebar_width * 2 + 380), 620)
 
     # ====== Functions ======
     def search_members():
@@ -142,17 +354,53 @@ def open_member_window():
     def add_member():
         add_window = tk.Toplevel()
         add_window.title("Add Member ➕")
-        add_window.geometry("400x600")
-        add_window.config(bg=tm.get_theme()["bg"])
+        add_window.config(bg=theme["bg"])
+
+        button_frame = tk.Frame(add_window, bg=theme["bg"])
+        button_frame.pack(side="bottom", fill="x", padx=24, pady=(8, 20))
+
+        form_frame = tk.Frame(add_window, bg=theme["bg"])
+        form_frame.pack(side="top", fill="both", expand=True, padx=24, pady=(20, 8))
+
+        tk.Label(
+            form_frame,
+            text="Add New Member",
+            font=("Helvetica", 15, "bold"),
+            anchor="w",
+            bg=theme["bg"],
+            fg=theme["fg"],
+        ).pack(fill="x", pady=(0, 12))
+
+        fields_frame = tk.Frame(form_frame, bg=theme["bg"])
+        fields_frame.pack(fill="x")
+        fields_frame.grid_columnconfigure(0, weight=1, uniform="form_col")
+        fields_frame.grid_columnconfigure(1, weight=1, uniform="form_col")
 
         fields = ["Name", "Email", "Phone", "DOB", "Gender", "Admission No", "Class", "Section", "Club"]
         entries = {}
 
         for idx, field in enumerate(fields):
-            tk.Label(add_window, text=field, font=("Helvetica", 14),
-                     bg=tm.get_theme()["bg"], fg=tm.get_theme()["fg"]).pack(pady=5)
-            entries[field] = create_entry(add_window)
-            entries[field].pack(pady=5)
+            if idx < 8:
+                row = (idx // 2) * 2
+                col = idx % 2
+                pad = (0, 8) if col == 0 else (8, 0)
+                colspan = 1
+            else:
+                row = 8
+                col = 0
+                pad = (0, 0)
+                colspan = 2
+
+            tk.Label(
+                fields_frame,
+                text=field,
+                font=("Helvetica", 11),
+                anchor="w",
+                bg=theme["bg"],
+                fg=theme["fg"],
+            ).grid(row=row, column=col, columnspan=colspan, sticky="w", padx=pad, pady=(8, 3))
+            entries[field] = create_entry(fields_frame, width=18, font_size=11)
+            entries[field].grid(row=row + 1, column=col, columnspan=colspan, sticky="ew", padx=pad, pady=(0, 4))
 
         def save_member():
             values = [entries[f].get() for f in fields]
@@ -160,12 +408,20 @@ def open_member_window():
                 messagebox.showerror("Error", "Please fill all fields!")
             else:
                 db.add_member(*values)
-                refresh_table()
+                _refresh_open_windows()
                 add_window.destroy()
                 messagebox.showinfo("🎉 Success", "Member added!")
 
-        save_btn = create_button(add_window, "Save Member", save_member)
-        save_btn.pack(pady=20)
+        save_btn = create_button(
+            button_frame, "Save Member", save_member, font_size=11, width=None, padx=18, pady=9
+        )
+        save_btn.pack(fill="x")
+
+        add_window.update_idletasks()
+        popup_width = max(640, add_window.winfo_reqwidth() + 24)
+        popup_height = max(510, add_window.winfo_reqheight() + 24)
+        add_window.geometry(f"{popup_width}x{popup_height}")
+        add_window.minsize(popup_width, popup_height)
 
     def delete_member():
         selected = tree.focus()

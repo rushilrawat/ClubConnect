@@ -17,17 +17,26 @@ def create_entry(parent, width=25, font_size=14):
     entry.configure(borderwidth=2)
     return entry
 
-def create_button(parent, text, command, font_size=14, width=20, height=None):
-    button = tk.Button(parent, text=text, command=command,
-                       font=("Helvetica", font_size),
-                       width=width,
-                       bg=tm.get_theme()["button_bg"],
-                       fg=tm.get_theme()["button_fg"],
-                       activebackground=tm.get_theme()["button_hover_bg"],
-                       activeforeground=tm.get_theme()["button_hover_fg"],
-                       relief="flat",
-                       bd=0,
-                       padx=10, pady=5)
+def create_button(parent, text, command, font_size=14, width=20, height=None, padx=10, pady=5):
+    button_kwargs = {
+        "text": text,
+        "command": command,
+        "font": ("Helvetica", font_size),
+        "bg": tm.get_theme()["button_bg"],
+        "fg": tm.get_theme()["button_fg"],
+        "activebackground": tm.get_theme()["button_hover_bg"],
+        "activeforeground": tm.get_theme()["button_hover_fg"],
+        "relief": "flat",
+        "bd": 0,
+        "padx": padx,
+        "pady": pady,
+    }
+    if width is not None:
+        button_kwargs["width"] = width
+    if height is not None:
+        button_kwargs["height"] = height
+
+    button = tk.Button(parent, **button_kwargs)
     button.configure(borderwidth=0, highlightthickness=0)
 
     # Add hover effect manually
