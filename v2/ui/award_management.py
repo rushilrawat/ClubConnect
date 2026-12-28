@@ -134,7 +134,7 @@ def open_award_window():
         font_size=10,
         width=None,
         padx=14,
-        pady=6,
+        pady=8,
         theme=theme,
     )
     theme_btn.pack()

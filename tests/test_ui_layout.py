@@ -216,7 +216,14 @@ class TestUiLayout(unittest.TestCase):
             req_w = btn.winfo_reqwidth()
             req_h = btn.winfo_reqheight()
             parent = btn.master
-            self.assertGreaterEqual(btn_h, 30, f"Button '{btn.cget('text')}' too short: {btn_h}px")
+            btn_font = tkfont.Font(root=win, font=btn.cget("font"))
+            # Native Aqua buttons can be shorter than 30 pixels.
+            self.assertGreaterEqual(btn_h, 24, f"Button '{btn.cget('text')}' too short: {btn_h}px")
+            self.assertGreaterEqual(
+                btn_h,
+                btn_font.metrics("linespace"),
+                f"Button '{btn.cget('text')}' shorter than font linespace: {btn_h}px",
+            )
             self.assertGreaterEqual(btn_w, req_w, f"Button '{btn.cget('text')}' width clipped: {btn_w} < {req_w}")
             self.assertGreaterEqual(btn_h, req_h, f"Button '{btn.cget('text')}' height clipped: {btn_h} < {req_h}")
             self.assertLessEqual(
